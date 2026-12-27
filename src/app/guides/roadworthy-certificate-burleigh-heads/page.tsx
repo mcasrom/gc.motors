@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import SiteFooter from "@/components/SiteFooter";
 
 const URL = "https://gcmotors-workshop.com/guides/roadworthy-certificate-burleigh-heads";
 const WA_RWC =
@@ -258,6 +259,7 @@ export default function RwcGuidePage() {
           <a href="/about" className="underline">About GCMotors</a>
         </p>
       </div>
+      <SiteFooter />
     </div>
   );
 }

@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef } from "react";
 import Image from "next/image";
 import Script from "next/script";
+import SiteFooter from "@/components/SiteFooter";
 
 // Service area: workshop + suburbs (coords verified via Nominatim, 7-oct-2026).
 const WORKSHOP: { name: string; addr: string; lat: number; lng: number } =
@@ -706,21 +707,7 @@ export default function Home() {
         </div>
       </section>
 
-      <footer className="py-8 px-4 bg-slate-900 text-slate-400 text-sm text-center">
-        <p>Unit 3G, 31 Rudman Parade, Gold Coast QLD, Australia</p>
-        <p className="mt-2">📞 <a href="tel:+61481268633" className="hover:underline">+61 481 268 633</a> · ✉️ <a href="mailto:info@gcmotors-workshop.com" className="hover:underline">info@gcmotors-workshop.com</a></p>
-        <p className="mt-2 text-xs">&copy; 2026 GCMotors Workshop | Gold Coast</p>
-        <p className="mt-2 text-xs">
-          <a href="/privacy" className="hover:underline">Privacy</a> ·{" "}
-          <a href="/terms" className="hover:underline">Terms</a> ·{" "}
-          <a href="/rental-terms" className="hover:underline">Rental terms</a>
-        </p>
-        {process.env.NEXT_PUBLIC_GOOGLE_REVIEW_URL && (
-          <p className="mt-2 text-xs">
-            <a href={process.env.NEXT_PUBLIC_GOOGLE_REVIEW_URL} target="_blank" rel="noopener" className="hover:underline">Leave a Google review</a>
-          </p>
-        )}
-      </footer>
+      <SiteFooter />
 
       <a
         href={WHATSAPP}
