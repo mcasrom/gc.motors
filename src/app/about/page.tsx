@@ -5,6 +5,7 @@ import Image from "next/image";
 export const metadata: Metadata = {
   title: "About | GCMotors Workshop Gold Coast",
   description: "Auto repair, car rental & used cars in Gold Coast. Family-run, student-friendly, fair prices.",
+  alternates: { canonical: "https://gcmotors-workshop.com/about" },
 };
 
 export default function AboutPage() {
