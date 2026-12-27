@@ -32,7 +32,7 @@ export default function PrivacyPage() {
           <li><b>Booking and enquiry details:</b> name, phone number, email address, vehicle make/model/year/registration if provided, service or rental requested, preferred date/time, notes you enter, and your consent confirmation.</li>
           <li><b>Communications:</b> information you send us by email, WhatsApp, phone or in person to manage a booking, quote or request.</li>
           <li><b>Website technical data:</b> when you visit the site, our server and security providers may process your IP address, browser/device details (User-Agent), requested page, date/time and referring page in access and security logs.</li>
-          <li><b>First-party conversion events:</b> the site records aggregate interaction events (for example a click on WhatsApp or a booking submission) with limited context such as the section of the page, service selected, referrer and a truncated browser/device string. We do not use these events to identify you.</li>
+          <li><b>First-party conversion events:</b> the site records first-party interaction events (for example a click on WhatsApp or a booking submission), stored per event with limited context such as the event type, section of the page, need or service selected, referrer and a truncated browser/device string. These events are not linked to your name or email and we do not use them to identify you.</li>
         </ul>
         <p>
           We do not ask for payment card details through this website. Please do not send sensitive information
@@ -87,8 +87,9 @@ export default function PrivacyPage() {
         <h2 className="text-xl font-bold pt-2">7. Cookies and tracking</h2>
         <p>
           We do not use advertising cookies, third-party analytics or cross-site tracking on this website. Our
-          first-party event endpoint records aggregate interaction events without cookies. Our CDN/security
-          provider may process technical data or set strictly necessary security cookies as part of protecting
+          first-party event endpoint records interaction events (event type, section, need or service, referrer
+          and truncated browser/device string) without cookies; it does not receive your name, email or booking
+          notes. Our CDN/security provider may process technical data or set strictly necessary security cookies as part of protecting
           the site. Map tiles are loaded from OpenStreetMap when the service-area map is used.
         </p>
 

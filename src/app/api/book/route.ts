@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { adminGuard } from "@/lib/ratelimit";
+import { adminGuard, clientIp } from "@/lib/ratelimit";
 import { readFile, writeFile, mkdir } from "fs/promises";
 import { existsSync } from "fs";
 import path from "path";
@@ -36,6 +36,58 @@ const SERVICE_LABELS: Record<string, string> = {
   "used-car": "Used Car", other: "Other",
 };
 
+const BOOKING_LIMIT = 10;
+const BOOKING_WINDOW_MS = 60 * 60 * 1000;
+const bookingBuckets = new Map<string, { count: number; resetAt: number }>();
+
+function requestIp(req: NextRequest): string {
+  return (
+    req.headers.get("x-real-ip")?.trim() ||
+    req.headers.get("cf-connecting-ip")?.trim() ||
+    clientIp(req) ||
+    "unknown"
+  );
+}
+
+function allowBooking(req: NextRequest): boolean {
+  const now = Date.now();
+  if (bookingBuckets.size > 5000) {
+    for (const [ip, bucket] of bookingBuckets) {
+      if (bucket.resetAt <= now) bookingBuckets.delete(ip);
+    }
+  }
+  const ip = requestIp(req);
+  const bucket = bookingBuckets.get(ip);
+  if (!bucket || bucket.resetAt <= now) {
+    bookingBuckets.set(ip, { count: 1, resetAt: now + BOOKING_WINDOW_MS });
+    return true;
+  }
+  if (bucket.count >= BOOKING_LIMIT) return false;
+  bucket.count += 1;
+  return true;
+}
+
+function cleanText(value: unknown, max: number, keepNewlines = false): string {
+  if (typeof value !== "string") return "";
+  const s = value
+    .replace(/\r\n?/g, "\n")
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, " ")
+    .trim();
+  const out = keepNewlines ? s : s.replace(/\s+/g, " ");
+  return out.slice(0, max);
+}
+
+function escapeHtml(value: unknown): string {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
 async function notifyBooking(b: Booking) {
   const key = process.env.RESEND_API_KEY;
   if (!key) return;
@@ -44,15 +96,16 @@ async function notifyBooking(b: Booking) {
     ? (process.env.BOOKING_TO_RENTALS || "rentals@gcmotors-workshop.com")
     : (process.env.BOOKING_TO_REPAIRS || "repairs@gcmotors-workshop.com");
   const from = process.env.RESEND_FROM || "GCMotors Workshop <bookings@gcmotors-workshop.com>";
-  const label = SERVICE_LABELS[b.service] || b.service;
+  const label = SERVICE_LABELS[b.service] || "Other";
   const vehicle = [b.vehicleMake, b.vehicleModel, b.vehicleYear ? `(${b.vehicleYear})` : "", b.vehiclePlate]
     .filter(Boolean).join(" ");
+  const safe = (value: string) => escapeHtml(value).replace(/\n/g, "<br>");
   const rows = ([
     ["Name", b.name], ["Phone", b.phone], ["Email", b.email || "—"],
     ["Service", label], ["Date", `${b.date} ${b.time}`],
     ["Vehicle", vehicle || "—"], ["Notes", b.description || "—"],
   ] as [string, string][]).map(([k, v]) =>
-    `<tr><td style="padding:6px 12px;color:#64748b">${k}</td><td style="padding:6px 12px;font-weight:600">${v}</td></tr>`).join("");
+    `<tr><td style="padding:6px 12px;color:#64748b">${escapeHtml(k)}</td><td style="padding:6px 12px;font-weight:600">${safe(v)}</td></tr>`).join("");
   const html = `<div style="font-family:system-ui,sans-serif;max-width:560px;margin:0 auto">
     <h2 style="color:#0f766e">New booking · GCMotors Workshop</h2>
     <p style="color:#475569">${isRental ? "Rental" : "Repairs/Services"} request from the website.</p>
@@ -77,23 +130,75 @@ const isAdmin = (auth: string | null) =>
 
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json();
-    const { name, phone, email, vehicleMake, vehicleModel, vehicleYear, vehiclePlate, service, date, time, description } = body;
+    let parsed: unknown;
+    try {
+      parsed = await req.json();
+    } catch {
+      return NextResponse.json({ error: "Invalid request" }, { status: 400 });
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return NextResponse.json({ error: "Invalid request" }, { status: 400 });
+    }
+    const body = parsed as Record<string, unknown>;
 
-    if (!name?.trim() || !phone?.trim() || !date) {
+    if (cleanText(body.website, 120) || cleanText(body._hp, 120)) {
+      return NextResponse.json({ success: true, booking: { id: "", date: "", time: "", service: "other" } });
+    }
+
+    if (!allowBooking(req)) {
+      return NextResponse.json({ error: "Too many booking attempts. Please call or WhatsApp us." }, { status: 429 });
+    }
+
+    const name = cleanText(body.name, 100);
+    const phone = cleanText(body.phone, 40);
+    const email = cleanText(body.email, 160).toLowerCase() || undefined;
+    const vehicleMake = cleanText(body.vehicleMake, 60) || undefined;
+    const vehicleModel = cleanText(body.vehicleModel, 60) || undefined;
+    const vehiclePlate = cleanText(body.vehiclePlate, 20) || undefined;
+    const serviceRaw = cleanText(body.service, 40) || "other";
+    const service = Object.prototype.hasOwnProperty.call(SERVICE_LABELS, serviceRaw) ? serviceRaw : "other";
+    const date = cleanText(body.date, 10);
+    const time = cleanText(body.time, 5) || "09:00";
+    const description = cleanText(body.description, 2000, true);
+
+    if (!name || !phone || !date) {
       return NextResponse.json({ error: "Name, phone and date required" }, { status: 400 });
+    }
+    if (body.consent !== true) {
+      return NextResponse.json({ error: "Consent to the privacy policy is required" }, { status: 400 });
+    }
+    const phoneDigits = phone.replace(/\D/g, "");
+    if (phoneDigits.length < 7 || phoneDigits.length > 15) {
+      return NextResponse.json({ error: "Invalid phone number" }, { status: 400 });
+    }
+    if (email && !EMAIL_RE.test(email)) {
+      return NextResponse.json({ error: "Invalid email address" }, { status: 400 });
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(`${date}T00:00:00Z`))) {
+      return NextResponse.json({ error: "Invalid date" }, { status: 400 });
+    }
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) {
+      return NextResponse.json({ error: "Invalid time" }, { status: 400 });
+    }
+
+    let vehicleYear: number | undefined;
+    if (body.vehicleYear !== undefined && body.vehicleYear !== null && body.vehicleYear !== "") {
+      const year = Number(body.vehicleYear);
+      if (!Number.isInteger(year) || year < 1900 || year > new Date().getFullYear() + 1) {
+        return NextResponse.json({ error: "Invalid vehicle year" }, { status: 400 });
+      }
+      vehicleYear = year;
     }
 
     const bookings = await readJSON(BOOKINGS_FILE);
     const booking: Booking = {
       id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
-      name: name.trim(),
-      phone: phone.trim(),
-      email: email?.trim(),
-      vehicleMake: vehicleMake?.trim(), vehicleModel: vehicleModel?.trim(),
-      vehicleYear: vehicleYear ? Number(vehicleYear) : undefined, vehiclePlate: vehiclePlate?.trim(),
-      service: service || "other",
-      date, time: time || "09:00", description: description?.trim() || "",
+      name,
+      phone,
+      email,
+      vehicleMake, vehicleModel, vehicleYear, vehiclePlate,
+      service,
+      date, time, description,
       status: "confirmed",
       createdAt: new Date().toISOString(),
     };
@@ -106,7 +211,8 @@ export async function POST(req: NextRequest) {
       success: true,
       booking: { id: booking.id, date: booking.date, time: booking.time, service: booking.service },
     });
-  } catch {
+  } catch (e) {
+    console.error("booking POST failed", e);
     return NextResponse.json({ error: "Server error" }, { status: 500 });
   }
 }

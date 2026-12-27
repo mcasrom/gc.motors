@@ -84,7 +84,7 @@ export default function Home() {
   const [form, setForm] = useState({
     name: "", phone: "", email: "", service: "oil-change",
     vehicleMake: "", vehicleModel: "", vehicleYear: "", vehiclePlate: "",
-    date: "", time: "", description: "", consent: false,
+    date: "", time: "", description: "", consent: false, website: "",
   });
   const [bookingSent, setBookingSent] = useState(false);
   const [bookingError, setBookingError] = useState("");
@@ -225,7 +225,7 @@ export default function Home() {
       if (data.success) {
         setBookingData(data.booking);
         track("booking_success", { service: form.service });
-        setForm({ name: "", phone: "", email: "", service: "oil-change", vehicleMake: "", vehicleModel: "", vehicleYear: "", vehiclePlate: "", date: "", time: "", description: "", consent: false });
+        setForm({ name: "", phone: "", email: "", service: "oil-change", vehicleMake: "", vehicleModel: "", vehicleYear: "", vehiclePlate: "", date: "", time: "", description: "", consent: false, website: "" });
         const sr = await fetch("/api/book");
         setSlots((await sr.json()).slots || {});
       } else setBookingError(data.error || "Error. Call +61 481 268 633");
@@ -531,6 +531,10 @@ export default function Home() {
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="bg-white p-8 rounded-2xl shadow-sm border border-stone-100 space-y-4">
+              <div aria-hidden="true" style={{ position: "absolute", left: "-10000px", top: "auto", width: "1px", height: "1px", overflow: "hidden" }}>
+                <label htmlFor="website">Website</label>
+                <input id="website" name="website" type="text" tabIndex={-1} autoComplete="off" value={form.website} onChange={e => setForm({ ...form, website: e.target.value })} />
+              </div>
               <div className="flex items-center justify-center gap-2" aria-label="Booking progress">
                 {[1, 2, 3].map((s) => (
                   <span key={s} className="flex items-center gap-2">
